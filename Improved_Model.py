@@ -5,12 +5,14 @@ import matplotlib.pyplot as plt
 import yfinance as yf
 from collections import defaultdict
 import datetime
-from scipy.stats import norm
-import seaborn as sns
 
 
 class AlmgrenChrissModel:
     def __init__(self, sigma, eta, lambda_param, T, N):
+        if T <= 0 or N <= 0:
+            raise ValueError("T and N must be positive")
+        if sigma < 0 or eta < 0 or lambda_param < 0:
+            raise ValueError("Model parameters cannot be negative")
         self.sigma = sigma  # volatility
         self.eta = eta      # temporary impact
         self.lambda_param = lambda_param  # risk aversion
@@ -27,16 +29,22 @@ class AlmgrenChrissModel:
         times = np.linspace(0, self.T, self.N+1)
         
         # Calculate remaining shares at each time point
-        trajectory = np.array([
-            (np.sinh(kappa * (self.T - t)) / np.sinh(kappa * self.T)) * X 
-            for t in times
-        ])
+        if X < 0:
+            raise ValueError("Trade size cannot be negative")
+        if np.isclose(kappa, 0.0):
+            trajectory = X * (1 - times / self.T)
+        else:
+            trajectory = np.array([
+                (np.sinh(kappa * (self.T - t)) / np.sinh(kappa * self.T)) * X
+                for t in times
+            ])
         
         # Calculate trades at each time point (negative diff for selling)
         trades = -np.diff(trajectory)
         
         # Ensure trades sum to total volume (handle numerical errors)
-        trades = trades * (X / trades.sum())
+        if X > 0:
+            trades = trades * (X / trades.sum())
         
         return trajectory, trades
     
@@ -80,7 +88,20 @@ class MarketData:
         
     def fetch_data(self):
         # Fetch data from yfinance
-        self.data = yf.download(self.symbol, self.start_date, self.end_date, interval='5m')
+        if self.start_date >= self.end_date:
+            raise ValueError("End date must be after start date")
+        self.data = yf.download(
+            self.symbol,
+            start=self.start_date,
+            end=self.end_date,
+            interval='5m',
+            auto_adjust=False,
+            progress=False,
+        )
+        # yfinance may return a two-level column index even for one ticker.
+        if isinstance(self.data.columns, pd.MultiIndex):
+            self.data.columns = self.data.columns.get_level_values(0)
+        self.data = self.data.dropna(subset=['Open', 'High', 'Low', 'Close'])
         return self.data
     
     def generate_synthetic_order_book(self, price, timestamp):
@@ -132,7 +153,15 @@ class OrderBook:
             if remaining_volume <= 0:
                 break
                 
-        return total_cost / volume if volume > 0 else 0
+        if volume <= 0:
+            return 0.0
+        if not levels:
+            raise ValueError("Cannot execute against an empty order book")
+        # Assume unshown liquidity is available at the least favorable displayed
+        # price instead of silently assigning it a zero price.
+        if remaining_volume > 0:
+            total_cost += remaining_volume * levels[-1]['price']
+        return total_cost / volume
 class BacktestEngine:
     def __init__(self, market_data, ac_model, rl_agent):
         self.market_data = market_data
@@ -141,18 +170,16 @@ class BacktestEngine:
         self.order_book = OrderBook()
         
     def run_backtest(self, initial_shares, start_time, end_time):
+        if initial_shares <= 0:
+            raise ValueError("Initial shares must be positive")
         # Get AC trajectory first
         _, ac_trades = self.ac_model.calculate_trajectory(initial_shares)
         
         # Get trading periods from market data
         trading_periods = self.market_data.data[start_time:end_time].index
         
-        # Determine number of periods to use
-        n_periods = min(len(ac_trades), len(trading_periods))
-        
-        # Truncate both sequences to same length
-        trading_periods = trading_periods[:n_periods]
-        ac_trades = ac_trades[:n_periods]
+        if len(trading_periods) == 0:
+            raise ValueError("No market data is available in the backtest window")
         
         # Initialize results
         results = {
@@ -164,12 +191,8 @@ class BacktestEngine:
             'remaining_shares': []
         }
         
-        # Get AC trajectory
-        _, ac_trades = self.ac_model.calculate_trajectory(initial_shares)
-        
         # Initialize tracking variables
         remaining_shares = initial_shares
-        cumulative_cost = 0
         reference_price = self.market_data.data.loc[start_time, 'Close']
         
         # Get relevant time periods from market data
@@ -195,10 +218,14 @@ class BacktestEngine:
             
             # Get RL action and modify AC trade
             action = self.rl_agent.get_best_action(current_state)
-            modified_trade = ac_trade * action
+            modified_trade = max(0.0, ac_trade * float(action))
             
             # Ensure we don't trade more than remaining shares
             modified_trade = min(modified_trade, remaining_shares)
+            if i == n_periods - 1:
+                # The execution mandate requires complete liquidation by the
+                # end of the selected horizon.
+                modified_trade = remaining_shares
             
             # Execute trade
             execution_price = self.order_book.get_vwap('sell', modified_trade)
@@ -206,10 +233,10 @@ class BacktestEngine:
             
             # Update tracking variables
             remaining_shares -= modified_trade
-            cumulative_cost += trade_cost
             
             # Calculate implementation shortfall for this trade
-            shortfall = (execution_price - reference_price) * modified_trade / (reference_price * initial_shares)
+            # For a sell program, execution below arrival price is a cost.
+            shortfall = (reference_price - execution_price) * modified_trade / (reference_price * initial_shares)
             
             # Record results
             results['timestamp'].append(timestamp)
@@ -220,11 +247,17 @@ class BacktestEngine:
             results['remaining_shares'].append(remaining_shares)
             
         # Handle any remaining shares in the last period
-        if remaining_shares > 0:
+        if remaining_shares > 1e-8:
             final_timestamp = trading_periods[-1]
+            final_market_price = self.market_data.data.loc[final_timestamp, 'Close']
+            self.order_book.update(
+                self.market_data.generate_synthetic_order_book(
+                    final_market_price, final_timestamp
+                )
+            )
             final_price = self.order_book.get_vwap('sell', remaining_shares)
             final_cost = remaining_shares * final_price
-            final_shortfall = (final_price - reference_price) * remaining_shares / (reference_price * initial_shares)
+            final_shortfall = (reference_price - final_price) * remaining_shares / (reference_price * initial_shares)
             
             results['timestamp'].append(final_timestamp)
             results['shares_traded'].append(remaining_shares)
@@ -249,7 +282,7 @@ class BacktestEngine:
         
         # Discretize state space
         spread_state = min(int(np.floor(spread * 10)), 9)  # 0-9 states
-        volume_state = min(int(np.floor(np.log(volume) / np.log(10))), 9)  # 0-9 states
+        volume_state = min(max(int(np.floor(np.log10(max(float(volume), 1)))), 0), 9)
         shares_state = min(int(np.floor(remaining_shares / 1000)), 9)  # 0-9 states
         
         return (spread_state, volume_state, shares_state)
@@ -261,13 +294,13 @@ class PerformanceMetrics:
         
         # Implementation Shortfall
         metrics['implementation_shortfall'] = (
-            (backtest_results['price'] * backtest_results['shares_traded']).sum() -
-            benchmark_price * backtest_results['shares_traded'].sum()
+            benchmark_price * backtest_results['shares_traded'].sum() -
+            (backtest_results['price'] * backtest_results['shares_traded']).sum()
         ) / (benchmark_price * backtest_results['shares_traded'].sum())
         
         # VWAP Slippage
         vwap = (backtest_results['price'] * backtest_results['shares_traded']).sum() / backtest_results['shares_traded'].sum()
-        metrics['vwap_slippage'] = (vwap - benchmark_price) / benchmark_price
+        metrics['vwap_slippage'] = (benchmark_price - vwap) / benchmark_price
         
         # Volatility of execution prices
         metrics['price_volatility'] = backtest_results['price'].std() / backtest_results['price'].mean()
@@ -285,7 +318,7 @@ def main():
     # Model parameters
     st.sidebar.header("Model Parameters")
     sigma = st.sidebar.slider("Volatility (σ)", 0.0, 1.0, 0.2)
-    eta = st.sidebar.slider("Temporary Impact (η)", 0.0, 1.0, 0.1)
+    eta = st.sidebar.slider("Temporary Impact (η)", 0.0001, 1.0, 0.1)
     lambda_param = st.sidebar.slider("Risk Aversion (λ)", 0.0, 1.0, 0.1)
     
     # Trading parameters
@@ -307,7 +340,9 @@ def main():
             
         # Initialize models after we have data
         ac_model = AlmgrenChrissModel(sigma, eta, lambda_param, T/60, N)
-        rl_agent = QLearningAgent(states=None, actions=np.linspace(0.5, 1.5, 5))
+        # Until a trained policy is loaded, use the neutral action. Labeling an
+        # arbitrary zero-filled Q-table as an enhancement is misleading.
+        rl_agent = QLearningAgent(states=None, actions=[1.0])
         backtest_engine = BacktestEngine(market_data, ac_model, rl_agent)
         
         # Display market data overview
@@ -415,7 +450,7 @@ def main():
                     initial_price = data['Close'].iloc[0]
                     
                     # Calculate implementation shortfall
-                    ac_shortfall = (ac_costs.sum() - (initial_price * sum(ac_trades))) / (initial_price * X)
+                    ac_shortfall = ((initial_price * sum(ac_trades)) - ac_costs.sum()) / (initial_price * X)
                     rl_shortfall = backtest_results['implementation_shortfall'].sum()
                     
                     # Calculate other metrics

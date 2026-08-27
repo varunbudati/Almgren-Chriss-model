@@ -3,7 +3,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from collections import defaultdict
-import yfinance as yf  # for market data
 
 class AlmgrenChrissModel:
     def __init__(self, sigma, eta, lambda_param, T, N):
@@ -20,10 +19,14 @@ class AlmgrenChrissModel:
         times = np.linspace(0, self.T, self.N+1)
         
         # Calculate remaining shares at each time point
-        trajectory = np.array([
-            (np.sinh(kappa * (self.T - t)) / np.sinh(kappa * self.T)) * X 
-            for t in times
-        ])
+        if np.isclose(kappa, 0.0):
+            # The risk-neutral limit of the AC solution is a linear schedule.
+            trajectory = X * (1 - times / self.T)
+        else:
+            trajectory = np.array([
+                (np.sinh(kappa * (self.T - t)) / np.sinh(kappa * self.T)) * X
+                for t in times
+            ])
         
         # Calculate trades at each time point
         trades = -np.diff(trajectory)
@@ -31,7 +34,9 @@ class AlmgrenChrissModel:
     
     def calculate_kappa(self):
         # Calculate kappa parameter
-        kappa_tilde = np.sqrt(self.lambda_param * self.sigma**2 / self.eta)
+        kappa_tilde = np.sqrt(
+            self.lambda_param * self.sigma**2 / max(self.eta, 1e-12)
+        )
         return kappa_tilde
 
 class QLearningAgent: #Re-enforcement learning agent - Better than Dynamic Programming

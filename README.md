@@ -48,8 +48,20 @@ yfinance
 pandas
 numpy
 matplotlib
-seaborn
-scipy
+
+## Run locally
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+streamlit run Improved_Model.py
+```
+
+Yahoo Finance only provides intraday data for recent date ranges. If the app
+shows no data, choose a valid ticker and a shorter, recent range. The displayed
+order book is synthetic and the results are educational, not investment advice.
 
 ## Model Parameters
 
