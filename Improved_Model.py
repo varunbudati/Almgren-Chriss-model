@@ -195,9 +195,6 @@ class BacktestEngine:
         remaining_shares = initial_shares
         reference_price = self.market_data.data.loc[start_time, 'Close']
         
-        # Get relevant time periods from market data
-        trading_periods = self.market_data.data[start_time:end_time].index
-        
         # Ensure we have the right number of periods
         n_periods = min(len(ac_trades), len(trading_periods))
         
@@ -216,7 +213,8 @@ class BacktestEngine:
                 )
             )
             
-            # Get RL action and modify AC trade
+            # Apply the policy action. The app currently uses the neutral 1.0
+            # action; Q-learning remains a scaffold for future training.
             action = self.rl_agent.get_best_action(current_state)
             modified_trade = max(0.0, ac_trade * float(action))
             
@@ -395,7 +393,12 @@ def main():
                 st.pyplot(fig_ob)
                 
                 # Trading trajectory analysis
-                st.header("Trading Strategies Comparison")
+                st.header("Baseline Consistency Check")
+                st.caption(
+                    "The neutral policy applies a 1.0 multiplier to the "
+                    "Almgren–Chriss schedule. Matching series confirm that the "
+                    "backtest preserves the analytical execution plan."
+                )
                 
                 # Run backtest
                 backtest_results = backtest_engine.run_backtest(
@@ -415,7 +418,7 @@ def main():
                 
                 # Plot trade sizes
                 ax1.bar(range(len(backtest_results)), backtest_results['shares_traded'], 
-                       alpha=0.5, label='RL Trades', color='blue')
+                       alpha=0.5, label='Neutral-policy trades', color='blue')
                 ax1.bar(range(len(ac_trades)), ac_trades, 
                        alpha=0.5, label='AC Trades', color='orange')
                 ax1.set_title("Individual Trade Sizes")
@@ -426,7 +429,7 @@ def main():
                 # Plot cumulative trades
                 ax2.plot(range(len(backtest_results)), 
                         backtest_results['shares_traded'].cumsum(),
-                        label='RL Cumulative', linewidth=2)
+                        label='Neutral-policy cumulative', linewidth=2)
                 ax2.plot(range(len(ac_trades)), 
                         np.cumsum(ac_trades),
                         label='AC Cumulative', linewidth=2)
@@ -451,32 +454,25 @@ def main():
                     
                     # Calculate implementation shortfall
                     ac_shortfall = ((initial_price * sum(ac_trades)) - ac_costs.sum()) / (initial_price * X)
-                    rl_shortfall = backtest_results['implementation_shortfall'].sum()
+                    baseline_shortfall = backtest_results['implementation_shortfall'].sum()
                     
                     # Calculate other metrics
-                    rl_avg_price = (backtest_results['price'] * backtest_results['shares_traded']).sum() / backtest_results['shares_traded'].sum()
+                    baseline_avg_price = (backtest_results['price'] * backtest_results['shares_traded']).sum() / backtest_results['shares_traded'].sum()
                     ac_avg_price = ac_costs.sum() / ac_trades.sum()
                     price_vol = backtest_results['price'].std() / backtest_results['price'].mean()
-                    rl_total_shares = int(backtest_results['shares_traded'].sum())
+                    baseline_total_shares = int(backtest_results['shares_traded'].sum())
                     ac_total_shares = int(ac_trades.sum())
                     
                     # Create metrics list with manually formatted strings
                     metrics_list = [
-                        {"Metric": "Implementation Shortfall (RL)", "Value": f"{rl_shortfall:.4%}"},
+                        {"Metric": "Implementation Shortfall (Baseline)", "Value": f"{baseline_shortfall:.4%}"},
                         {"Metric": "Implementation Shortfall (AC)", "Value": f"{ac_shortfall:.4%}"},
-                        {"Metric": "Average Price (RL)", "Value": f"${rl_avg_price:.2f}"},
+                        {"Metric": "Average Price (Baseline)", "Value": f"${baseline_avg_price:.2f}"},
                         {"Metric": "Average Price (AC)", "Value": f"${ac_avg_price:.2f}"},
                         {"Metric": "Price Volatility", "Value": f"{price_vol:.4f}"},
-                        {"Metric": "Total Shares Traded (RL)", "Value": f"{rl_total_shares:,}"},
+                        {"Metric": "Total Shares Traded (Baseline)", "Value": f"{baseline_total_shares:,}"},
                         {"Metric": "Total Shares Traded (AC)", "Value": f"{ac_total_shares:,}"}
                     ]
-                    
-                    if ac_shortfall != 0:
-                        improvement = (ac_shortfall - rl_shortfall)/ac_shortfall
-                        metrics_list.append({
-                            "Metric": "Improvement",
-                            "Value": f"{improvement:.2%}"
-                        })
                     
                     # Convert to DataFrame
                     metrics_df = pd.DataFrame(metrics_list)
@@ -485,12 +481,12 @@ def main():
                     # Prepare download data
                     download_data = {
                         'Time': backtest_results.index,
-                        'RL_Trades': [f"{x:.2f}" for x in backtest_results['shares_traded']],
+                        'Baseline_Trades': [f"{x:.2f}" for x in backtest_results['shares_traded']],
                         'AC_Trades': [f"{x:.2f}" for x in ac_trades],
                         'Price': [f"{x:.2f}" for x in backtest_results['price']],
-                        'RL_Cost': [f"{x:.2f}" for x in backtest_results['cost']],
+                        'Baseline_Cost': [f"{x:.2f}" for x in backtest_results['cost']],
                         'AC_Cost': [f"{x:.2f}" for x in ac_costs],
-                        'RL_Cumulative': [f"{x:.2f}" for x in backtest_results['shares_traded'].cumsum()],
+                        'Baseline_Cumulative': [f"{x:.2f}" for x in backtest_results['shares_traded'].cumsum()],
                         'AC_Cumulative': [f"{x:.2f}" for x in np.cumsum(ac_trades)]
                     }
                     

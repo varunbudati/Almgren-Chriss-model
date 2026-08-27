@@ -1,53 +1,34 @@
-# Optimal Trading Execution System with Reinforcement Learning
-This project implements an enhanced version of the Almgren-Chriss optimal trading model using reinforcement learning, based on the paper "A reinforcement learning extension to the Almgren-Chriss framework for optimal trade execution" by Hendricks and Wilcox.
-Overview
-The system provides a web-based interface for optimal trade execution, combining traditional analytical methods with machine learning to improve trading performance. It features:
+# Almgren–Chriss Optimal Execution Model
 
-## Implementation of the Almgren-Chriss model
-Reinforcement learning enhancement
-Real-time market data integration
-Order book visualization
-Performance analytics
-Backtesting capabilities
+This project implements the Almgren–Chriss optimal liquidation schedule and a
+Streamlit interface for exploring its behavior with recent Yahoo Finance market
+data. It includes trajectory visualization, a synthetic order book, execution
+backtesting, implementation shortfall, and downloadable results.
+
+The repository also contains a `QLearningAgent` scaffold inspired by
+Hendricks and Wilcox's reinforcement-learning extension to the
+Almgren–Chriss framework. No policy is currently trained: the application uses
+the neutral action (`1.0`) as a baseline consistency check, so it does not claim
+an RL performance improvement.
 
 ## Features
 
-### Market Data Analysis
+- Almgren–Chriss liquidation schedules, including the risk-neutral TWAP limit
+- Recent 5-minute market data from Yahoo Finance
+- Synthetic order-book visualization and execution backtesting
+- Baseline-versus-analytical schedule consistency plots
+- Implementation-shortfall and average-execution-price metrics
+- CSV result downloads
+- Q-learning state/action/update scaffold for future experimentation
 
-Real-time data fetching
-Price history visualization
-Market statistics
-
-
-### Trading Strategies
-
-Base Almgren-Chriss implementation
-RL-enhanced execution
-Comparative analysis
-
-
-### Visualization
-
-Order book depth
-Trading trajectories
-Performance metrics
-
-
-### Analytics
-
-Implementation shortfall calculation
-Cost analysis
-Performance comparison
-
-![chrome_KN8axHwwfF](https://github.com/user-attachments/assets/e3a4f02a-7f65-45a4-84a3-c0f8ab3f7c76)
 ## Requirements
 
-Python 3.8+
-streamlit
-yfinance
-pandas
-numpy
-matplotlib
+- Python 3.8+
+- Streamlit
+- yfinance
+- pandas
+- NumPy
+- Matplotlib
 
 ## Run locally
 
@@ -60,13 +41,24 @@ streamlit run Improved_Model.py
 ```
 
 Yahoo Finance only provides intraday data for recent date ranges. If the app
-shows no data, choose a valid ticker and a shorter, recent range. The displayed
-order book is synthetic and the results are educational, not investment advice.
+shows no data, choose a valid ticker and a shorter, recent range.
 
-## Model Parameters
+## Model parameters
 
-### σ (Volatility): Market price volatility
-### η (Temporary Impact): Immediate price impact parameter
-### λ (Risk Aversion): Trade-off between execution cost and risk
-### T (Time Horizon): Trading period length
-### X (Trade Size): Total volume to execute
+- **σ (volatility):** market-price volatility
+- **η (temporary impact):** temporary price-impact parameter
+- **λ (risk aversion):** trade-off between expected cost and execution risk
+- **T (time horizon):** liquidation period
+- **X (trade size):** total shares to sell
+
+## Current limitations
+
+- The order book is synthetic because free Yahoo Finance data does not include
+  level-two quotes.
+- Execution price does not respond dynamically to the submitted trade size.
+  Consequently, the simulation does not model endogenous market impact—the
+  central friction the Almgren–Chriss model is designed to balance.
+- The Q-learning scaffold is not trained and its `update` method is not called
+  by the application. The neutral policy deliberately reproduces the analytical
+  schedule as a consistency check, not as an enhanced strategy.
+- Results are educational examples, not investment advice.

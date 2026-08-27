@@ -99,12 +99,12 @@ def main():
     })
     st.dataframe(trade_df)
     
-    # RL Enhancement section
-    if st.checkbox("Enable RL Enhancement"):
-        st.subheader("RL-Enhanced Trading")
-        # Here you would implement the RL modification of the AC trajectory
-        # Based on market conditions (spread, volume states)
-        st.info("RL enhancement would modify these trades based on real-time market conditions")
+    # Future RL work is deliberately presented as a scaffold, not a result.
+    with st.expander("Q-learning scaffold"):
+        st.info(
+            "A Q-learning agent interface is included for future experiments, "
+            "but this application does not train or evaluate an RL policy."
+        )
 
 if __name__ == "__main__":
     main()
