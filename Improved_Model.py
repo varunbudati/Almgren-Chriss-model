@@ -266,7 +266,7 @@ class BacktestEngine:
         
         # Convert results to DataFrame
         df_results = pd.DataFrame(results)
-        df_results.set_index('timestamp', inplace=True)
+        df_results = df_results.set_index('timestamp')
         
         return df_results
     
