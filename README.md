@@ -5,6 +5,8 @@ Streamlit interface for exploring its behavior with recent Yahoo Finance market
 data. It includes trajectory visualization, a synthetic order book, execution
 backtesting, implementation shortfall, and downloadable results.
 
+A JavaScript version of the optimal schedule runs in the browser, on recent Yahoo Finance prices, at [varunbudati.com/projects/almgren-chriss](https://varunbudati.com/projects/almgren-chriss).
+
 The repository also contains a `QLearningAgent` scaffold inspired by
 Hendricks and Wilcox's reinforcement-learning extension to the
 Almgren–Chriss framework. No policy is currently trained: the application uses
